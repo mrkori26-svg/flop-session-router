@@ -73,7 +73,7 @@ function parseQuery(value: unknown, needsBudget: boolean): MarketQuery {
   return q;
 }
 
-export function createMarketplace(source: MarketSource, contestParticipants: ReadonlySet<string> = new Set()) {
+export function createMarketplace(source: MarketSource, contestParticipants: Pick<ReadonlySet<string>,"has"> = new Set()) {
   async function list(query: MarketQuery, purpose: "listing" | "quotation") {
     const snapshot = await source.list(query,purpose);
     if (!Number.isSafeInteger(snapshot.height) || snapshot.height < 1 || !hashPattern.test(snapshot.hash)) {

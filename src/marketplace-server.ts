@@ -1,8 +1,10 @@
 import {createServer, type IncomingMessage, type ServerResponse} from "node:http";
 import {readFileSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
 import {pathToFileURL} from "node:url";
 import {createMarketplace, type Marketplace, marketQuerySchema, parseContestParticipants} from "./testnet-marketplace.js";
 import {createOfficialMarketSource} from "./marketplace-testnet-source.js";
+import {openContestAccountIndex} from "./marketplace-contest-index.js";
 
 const protocol = "2025-11-25";
 const tools = [
@@ -118,8 +120,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     throw Error("INVALID_MARKET_LISTEN_CONFIGURATION");
   }
   const roster = process.env.MARKET_CONTEST_PARTICIPANTS_FILE;
-  const participants = roster ? parseContestParticipants(JSON.parse(readFileSync(roster,"utf8"))) : undefined;
-  const market = createMarketplace(createOfficialMarketSource(),participants);
+  const participants = roster ? parseContestParticipants(JSON.parse(readFileSync(roster,"utf8"))) : new Set<string>();
+  const index = process.env.MARKET_TRADING_CONTEST_INDEX;
+  const trading = index ? openContestAccountIndex(new DatabaseSync(index,{readOnly:true})) : undefined;
+  const market = createMarketplace(createOfficialMarketSource(),{has:account=>participants.has(account) || trading?.has(account) === true});
   createMarketplaceServer(market,{publicHost,allowedOrigin:process.env.MARKET_ALLOWED_ORIGIN})
     .listen(port,"127.0.0.1",() => console.error("FLOP Testnet marketplace listening on loopback"));
 }

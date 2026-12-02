@@ -8,10 +8,13 @@ Discover signed miner offers and compare estimated cooperative one-turn costs by
 
 Buyers pass their public FLOP address as `buyerAccount` to `quote_inference` or `POST /v1/quote`. The response binds the preview to that account. For miners, the Router uses the account on the signed offer. A qualifying side shows `CONTEST_PARTICIPANT` in `selected.routerFeePreview.waivers` and a rate of `0` bps. A regular rate applies when the account is absent from the verified roster. The preview grants no permission to spend. A paid checkout must independently bind the waiver to the actual payer or miner.
 
-Operators set `MARKET_CONTEST_PARTICIPANTS_FILE` to a private, deployment-managed JSON file. Each record contains `account` (the public FLOP account), `contest` (`sonnet` or `trading`) and `evidenceRef` (a reference to reviewed participation evidence and the DID-to-account binding). Admit signed participation accepted by the contest, including eligible Sonnet contributions or votes and accepted Trading Contest trades. A registration, a self-asserted badge or an abbreviated leaderboard entry alone provides insufficient evidence. The deployment needs the reviewed roster to activate waivers for real participants.
+Operators set `MARKET_CONTEST_PARTICIPANTS_FILE` to a private, deployment-managed JSON file. Each record contains `account` (the public FLOP account), `contest` (`sonnet` or `trading`) and `evidenceRef` (a reference to reviewed participation evidence and the DID-to-account binding). The Sonnet roster includes verified participants regardless of their vote or result. Additional participants can be added with an accepted contribution, ballot, or authoritative enrollment receipt.
+
+For Trading, `MARKET_TRADING_CONTEST_INDEX` points to a private read-only SQLite index of every owner in the referee's final Close Call record, regardless of rank, score or final position. Use `python tools/import_close_call_roster.py OUTPUT.sqlite3 PART-00 PART-01 PART-02` with the official parts in order. The importer checks the decompressed referee digest, total owner count and unique account index before exposing the file.
 
 - [FLOP Sonnet Contest results and claim rules](https://github.com/flop-labs/technocore-sonnet-challenge/blob/main/results/sonnet-2/README.md)
 - [FLOP Trading Contest rules](https://github.com/flop-labs/technocore-close-call-challenge)
+- [Official Close Call final archive](https://challenges.technocore.chat/close-1/final/README.txt)
 
 ## Run the API
 

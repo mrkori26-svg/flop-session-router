@@ -3,6 +3,8 @@ import test from "node:test";
 import {encodeAddress} from "@polkadot/util-crypto";
 import { createMarketplace, feePreview, parseContestParticipants, type MarketSource } from "../src/testnet-marketplace.js";
 import { createMarketplaceServer } from "../src/marketplace-server.js";
+import {DatabaseSync} from "node:sqlite";
+import {openContestAccountIndex} from "../src/marketplace-contest-index.js";
 import {normalizeMinerEvidenceHash,offerDirectoryQueries} from "../src/marketplace-testnet-source.js";
 
 const modelHash = "0x" + "a".repeat(64);
@@ -19,6 +21,18 @@ const source: MarketSource = {
     observedHash: snapshot.hash,
   })),
 };
+
+test("a disk-backed contest index recognizes exactly the stored AccountId32", () => {
+  const db=new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE contest_accounts(account BLOB NOT NULL UNIQUE)");
+    db.prepare("INSERT INTO contest_accounts VALUES (?)").run(Buffer.alloc(32,7));
+    const index=openContestAccountIndex(db);
+    assert.equal(index.has("0x"+"07".repeat(32)),true);
+    assert.equal(index.has("0x"+"08".repeat(32)),false);
+    assert.equal(index.has("0x07"),false);
+  } finally { db.close(); }
+});
 
 test("quote discovery scopes directory reads to configured miners without changing public listing", async () => {
   assert.deepEqual(offerDirectoryQueries(modelHash,100,["miner-A","miner-B"]).map(u=>u.searchParams.get("miner")),
