@@ -7,6 +7,7 @@ Safety and limitations: README.md and SECURITY.md
 API contract: openapi.json
 Testnet inference marketplace: docs/testnet-marketplace.md
 Marketplace MCP tools: list_miner_offers and quote_inference. Discovery and quotes use no custody or transfers.
+Contest fee waiver: verified Sonnet Contest or Trading Contest participants pay zero Router fee on their own side. Pass buyerAccount to quote_inference. Check selected.routerFeePreview.waivers and the applicable BPS. Network fees still apply.
 Protocol compatibility pins: protocol-compat.json
 
 Adjacent evidence verifier: https://github.com/retardio73-boop/flop-conformance-lab

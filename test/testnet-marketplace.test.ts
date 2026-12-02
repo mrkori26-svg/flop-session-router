@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createMarketplace, feePreview, type MarketSource } from "../src/testnet-marketplace.js";
+import {encodeAddress} from "@polkadot/util-crypto";
+import { createMarketplace, feePreview, parseContestParticipants, type MarketSource } from "../src/testnet-marketplace.js";
 import { createMarketplaceServer } from "../src/marketplace-server.js";
 
 const modelHash = "0x" + "a".repeat(64);
@@ -20,8 +21,9 @@ const source: MarketSource = {
 
 test("fees are transparent, floor-rounded, symmetric and never collected in preview", () => {
   assert.deepEqual(feePreview(10000n), {
-    schedule: "testnet-preview-v1", collection: "disabled", buyerBps: 1, minerBps: 1, validatorBps: 0,
+    schedule: "testnet-preview-v2", collection: "disabled", buyerBps: 1, minerBps: 1, validatorBps: 0,
     buyerRaw: "1", minerRaw: "1", validatorRaw: "0", totalRaw: "2",
+    waivers: {buyer:null,miner:null},
   });
   assert.equal(feePreview(9999n).totalRaw, "0");
 });
@@ -40,14 +42,48 @@ test("quote ranks by buyer total, omits stale or unbound evidence and breaks tie
   await assert.rejects(market.quote({...query, maxTotalRaw:"1e18"}), /INVALID_MARKET_QUERY/);
 });
 
+test("either contest qualifies the verified account for its own platform fee waiver", async () => {
+  const buyer = encodeAddress(Buffer.alloc(32,1),42), alias = encodeAddress(Buffer.alloc(32,1),2);
+  const miner = encodeAddress(Buffer.alloc(32,2),42);
+  const others = encodeAddress(Buffer.alloc(32,3),42);
+  const participants = parseContestParticipants([
+    {account:buyer, contest:"sonnet", evidenceRef:"accepted-signed-entry"},
+    {account:miner, contest:"trading", evidenceRef:"accepted-signed-trade"},
+  ]);
+  const eligible = {...offers[0]!, miner, minEscrow:"10000"};
+  const market = createMarketplace({
+    list: async () => ({height:100,hash,offers:[eligible],checked:1}),
+    price: async (_query,snapshot) => [{offer:snapshot.offers[0]!, endpoint:"https://miner.example",
+      escrowRaw:"10000", networkFeeRaw:"3", observedHash:hash}],
+  },participants);
+  const result = await market.quote({...query, buyerAccount:alias, maxTotalRaw:"10003"});
+  assert.equal(result.buyerAccount, "0x" + "01".repeat(32));
+  assert.equal(result.selected?.routerFeePreview.buyerBps,0);
+  assert.equal(result.selected?.routerFeePreview.minerBps,0);
+  assert.equal(result.selected?.routerFeePreview.waivers.buyer,"CONTEST_PARTICIPANT");
+  assert.equal(result.selected?.buyerTotalPreviewRaw,"10003");
+  assert.equal(result.selected?.networkFeeRaw,"3");
+  const regularBuyer = await market.quote({...query,buyerAccount:others,maxTotalRaw:"10004"});
+  assert.equal(regularBuyer.selected?.routerFeePreview.buyerBps,1);
+  assert.equal(regularBuyer.selected?.routerFeePreview.minerBps,0);
+  await assert.rejects(market.quote({...query,buyerAccount:"bad"}), /INVALID_MARKET_QUERY/);
+  await assert.rejects(market.quote({...query,contest:"sonnet"}), /INVALID_MARKET_QUERY/);
+  assert.throws(() => parseContestParticipants([{account:buyer,contest:"sonnet"}]), /INVALID_CONTEST_ROSTER/);
+});
+
 test("REST and MCP share the same selection, and MCP rejects an untrusted Origin", async t => {
-  const server = createMarketplaceServer(createMarketplace(source), {publicHost: "127.0.0.1"});
+  const buyerAccount = encodeAddress(Buffer.alloc(32,4),42);
+  const participants = parseContestParticipants([{account:buyerAccount,contest:"trading",evidenceRef:"accepted-trade"}]);
+  const request = {...query,buyerAccount};
+  const server = createMarketplaceServer(createMarketplace(source,participants), {publicHost: "127.0.0.1"});
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const address = server.address();
   assert(address && typeof address !== "string");
   const base = "http://127.0.0.1:" + address.port;
-  const rest = await fetch(base + "/v1/quote", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(query)});
+  const api = await (await fetch(base + "/openapi.json")).json();
+  assert.match(api.paths["/v1/quote"].post.description,/Sonnet or Trading Contest/);
+  const rest = await fetch(base + "/v1/quote", {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(request)});
   assert.equal(rest.status, 200);
   const mcp = (message: object, origin?: string) => fetch(base + "/mcp", {method:"POST",
     headers:{"content-type":"application/json", accept:"application/json, text/event-stream",
@@ -56,8 +92,13 @@ test("REST and MCP share the same selection, and MCP rejects an untrusted Origin
   const handshake = await mcp({...rpc, method:"initialize", params:{protocolVersion:"2025-11-25", capabilities:{}, clientInfo:{name:"test",version:"1"}}});
   assert.equal((await handshake.json()).result.protocolVersion, "2025-11-25");
   const tools = await mcp({...rpc, method:"tools/list"});
-  assert.deepEqual((await tools.json()).result.tools.map((tool: {name:string}) => tool.name), ["list_miner_offers","quote_inference"]);
-  const response = await mcp({...rpc, method:"tools/call", params:{name:"quote_inference", arguments:query}});
-  assert.deepEqual((await response.json()).result.structuredContent, await rest.json());
+  const catalog = (await tools.json()).result.tools;
+  assert.deepEqual(catalog.map((tool: {name:string}) => tool.name), ["list_miner_offers","quote_inference"]);
+  assert.match(catalog[1].description,/Sonnet or Trading Contest/);
+  assert.equal(catalog[1].inputSchema.properties.buyerAccount.type,"string");
+  const response = await mcp({...rpc, method:"tools/call", params:{name:"quote_inference", arguments:request}});
+  const result = (await response.json()).result.structuredContent;
+  assert.equal(result.selected.routerFeePreview.waivers.buyer,"CONTEST_PARTICIPANT");
+  assert.deepEqual(result, await rest.json());
   assert.equal((await mcp({...rpc, method:"tools/list"}, "https://foreign.example")).status, 403);
 });

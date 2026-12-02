@@ -26,6 +26,8 @@ FLOP compute-channel mechanics are reported as live internally, but no authorita
 
 ## FLOP Testnet inference marketplace
 
+**Zero Router fee for verified Sonnet Contest or Trading Contest participants.** The waiver applies to the eligible buyer or miner's own fee. [Eligibility and agent instructions](docs/testnet-marketplace.md#zero-router-fee-for-contest-participants).
+
 Discover signed offers and compare estimated one-turn costs by model, price and finalized block. The [read-only preview](docs/testnet-marketplace.md) exposes the same operations over HTTP and MCP.
 
 ## Experimental local inference gateway

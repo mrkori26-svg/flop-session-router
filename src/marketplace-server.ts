@@ -1,12 +1,13 @@
 import {createServer, type IncomingMessage, type ServerResponse} from "node:http";
+import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
-import {createMarketplace, type Marketplace, marketQuerySchema} from "./testnet-marketplace.js";
+import {createMarketplace, type Marketplace, marketQuerySchema, parseContestParticipants} from "./testnet-marketplace.js";
 import {createOfficialMarketSource} from "./marketplace-testnet-source.js";
 
 const protocol = "2025-11-25";
 const tools = [
   {name:"list_miner_offers", description:"List verified miner signatures and expiry for an exact FLOP Testnet model. Does not establish endpoint readiness.", inputSchema:marketQuerySchema},
-  {name:"quote_inference", description:"Return the lowest verified cooperative cost preview within a FLOP Testnet budget. Does not purchase inference.",
+  {name:"quote_inference", description:"Return the lowest verified cooperative cost preview within a FLOP Testnet budget. Verified Sonnet or Trading Contest participants pay zero Router fee on their own side. Does not purchase inference.",
     inputSchema:{...marketQuerySchema,required:[...marketQuerySchema.required,"maxTotalRaw"]}},
 ].map(tool => ({...tool, annotations:{readOnlyHint:true, destructiveHint:false, openWorldHint:true}}));
 
@@ -15,14 +16,14 @@ type Rpc = {jsonrpc?: string; id?: string | number | null; method?: string; para
 }};
 type Options = {publicHost: string; allowedOrigin?: string};
 const bodyLimit = 8192;
-const operation = (operationId: string, input: object) => ({
-  post:{operationId,requestBody:{required:true,content:{"application/json":{schema:input}}},
+const operation = (tool: typeof tools[number]) => ({
+  post:{operationId:tool.name,description:tool.description,
+    requestBody:{required:true,content:{"application/json":{schema:tool.inputSchema}}},
     responses:{"200":{description:"Testnet market observation"},"400":{description:"Invalid request"},
       "429":{description:"Marketplace busy"},"503":{description:"Market source unavailable"}}},
 });
 const openApi = {openapi:"3.1.0",info:{title:"FLOP Session Router Marketplace",version:"0.1.0-preview"},
-  paths:{"/v1/offers":operation("list_miner_offers",tools[0]!.inputSchema),
-    "/v1/quote":operation("quote_inference",tools[1]!.inputSchema)}};
+  paths:{"/v1/offers":operation(tools[0]!),"/v1/quote":operation(tools[1]!)}};
 
 function send(res: ServerResponse, status: number, data?: unknown) {
   res.setHeader("cache-control","no-store");
@@ -116,7 +117,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-z0-9.-]+$/.test(publicHost)) {
     throw Error("INVALID_MARKET_LISTEN_CONFIGURATION");
   }
-  const market = createMarketplace(createOfficialMarketSource());
+  const roster = process.env.MARKET_CONTEST_PARTICIPANTS_FILE;
+  const participants = roster ? parseContestParticipants(JSON.parse(readFileSync(roster,"utf8"))) : undefined;
+  const market = createMarketplace(createOfficialMarketSource(),participants);
   createMarketplaceServer(market,{publicHost,allowedOrigin:process.env.MARKET_ALLOWED_ORIGIN})
     .listen(port,"127.0.0.1",() => console.error("FLOP Testnet marketplace listening on loopback"));
 }

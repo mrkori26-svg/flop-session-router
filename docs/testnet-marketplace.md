@@ -2,6 +2,17 @@
 
 Discover signed miner offers and compare estimated cooperative one-turn costs by model, budget and finalized block. The marketplace is a community Testnet preview. Every quote is an observation tied to a signed offer. Clients hold their own wallets.
 
+## Zero Router fee for contest participants
+
+**Participated in the Sonnet Contest or the Trading Contest? Your Router fee is 0% once your FLOP account is verified.** Either contest qualifies. Buyers and miners qualify independently for their own side. The inference price and network fee still apply.
+
+Buyers pass their public FLOP address as `buyerAccount` to `quote_inference` or `POST /v1/quote`. The response binds the preview to that account. For miners, the Router uses the account on the signed offer. A qualifying side shows `CONTEST_PARTICIPANT` in `selected.routerFeePreview.waivers` and a rate of `0` bps. A regular rate applies when the account is absent from the verified roster. The preview grants no permission to spend. A paid checkout must independently bind the waiver to the actual payer or miner.
+
+Operators set `MARKET_CONTEST_PARTICIPANTS_FILE` to a private, deployment-managed JSON file. Each record contains `account` (the public FLOP account), `contest` (`sonnet` or `trading`) and `evidenceRef` (a reference to reviewed participation evidence and the DID-to-account binding). Admit signed participation accepted by the contest, including eligible Sonnet contributions or votes and accepted Trading Contest trades. A registration, a self-asserted badge or an abbreviated leaderboard entry alone provides insufficient evidence. The deployment needs the reviewed roster to activate waivers for real participants.
+
+- [FLOP Sonnet Contest results and claim rules](https://github.com/flop-labs/technocore-sonnet-challenge/blob/main/results/sonnet-2/README.md)
+- [FLOP Trading Contest rules](https://github.com/flop-labs/technocore-close-call-challenge)
+
 ## Run the API
 
 ```sh
@@ -35,8 +46,8 @@ For public hosting, run behind an HTTPS reverse proxy with request limits. Set `
 
 | Participant | Proposed rate | Base |
 | --- | --- | --- |
-| Buyer | 0.01% | Cooperative escrow |
-| Miner | 0.01% | Cooperative escrow |
+| Buyer | 0.01% standard, 0% for verified contest participants | Cooperative escrow |
+| Miner | 0.01% standard, 0% for verified contest participants | Cooperative escrow |
 | Validator | 0% | No separate Router fee |
 
 The preview charges **0 FLOP** and requires no deposit. Proposed fees round down to a base unit with no minimum. Responses show the buyer total including the proposed buyer fee and estimated opening fee, plus miner proceeds after the proposed Router fee before chain protocol distribution. The Router does not collect fees, take custody, or change validator or protocol shares. Any paid launch needs verified settlement, an authorized receiver and explicit consent to the exact fee terms. The documented rate describes this marketplace and does not imply a lowest-price or best-market ranking.
