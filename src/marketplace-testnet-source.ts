@@ -35,6 +35,11 @@ const bytes = (str: string) => Buffer.from(str.slice(2),"hex");
 const equals = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(b);
 const positiveNumber = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0;
 
+export function normalizeMinerEvidenceHash(value: unknown) {
+  return typeof value==="string" && /^(?:0x)?[0-9a-f]{64}$/i.test(value)
+    ? "0x"+value.replace(/^0x/i,"").toLowerCase() : undefined;
+}
+
 function loadOrigins() {
   const raw: unknown = JSON.parse(process.env.MARKET_MINER_ORIGINS ?? "{}");
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("INVALID_MINER_ORIGINS");
@@ -140,20 +145,38 @@ async function chainRead(method: string, params: unknown[] = []) {
   return reply.result;
 }
 
+export function offerDirectoryQueries(modelHash: string,height: number,miners: readonly string[] = []) {
+  return (miners.length ? miners : [""]).map(miner=>{
+    const url=new URL(catalog);
+    url.search=new URLSearchParams({model:modelHash,minExpiry:String(height+21),limit:String(maxRows),...(miner ? {miner} : {})}).toString();
+    return url;
+  });
+}
+
+async function directoryPage(url: URL): Promise<Record<string,unknown>[]> {
+  const res=await boundedFetch(url);
+  if (!res.ok) throw Error("OFFER_DIRECTORY_UNAVAILABLE");
+  const {data}=await res.json();
+  if (!Array.isArray(data)||data.length>maxRows) throw Error("INVALID_OFFER_DIRECTORY");
+  return data;
+}
+
 export function createOfficialMarketSource(): MarketSource {
   const origins = loadOrigins();
   return {
-    async list(query) {
+    async list(query,purpose) {
         const [chain,head] = await Promise.all([chainRead("chain_getBlockHash",[0]),chainRead("chain_getFinalizedHead")]);
         if (chain !== TESTNET_MARKET_GENESIS || typeof head !== "string" || !hash.test(head)) throw Error("INVALID_TESTNET_HEAD");
         const header = await chainRead("chain_getHeader",[head]);
         if (typeof header?.number !== "string" || !/^0x[0-9a-f]{1,12}$/.test(header.number)) throw Error("INVALID_BLOCK_HEIGHT");
         const height = Number(BigInt(header.number));
-        const url = catalog + "?" + new URLSearchParams({model:query.modelHash,minExpiry:String(height+21),limit:String(maxRows)});
-        const [res] = await Promise.all([boundedFetch(url),computeChannel.ready()]);
-        if (!res.ok) throw Error("OFFER_DIRECTORY_UNAVAILABLE");
-        const {data} = await res.json();
-        if (!Array.isArray(data) || data.length > maxRows) throw Error("INVALID_OFFER_DIRECTORY");
+        const urls=offerDirectoryQueries(query.modelHash,height,purpose==="quotation" ? [...origins.keys()] : []);
+        const data: Record<string,unknown>[]=[];
+        await computeChannel.ready();
+        for(let offset=0;offset<urls.length;offset+=4){
+          const pages=await Promise.all(urls.slice(offset,offset+4).map(directoryPage));
+          data.push(...pages.flat());
+        }
         const offers = data.flatMap((row: {offer?: ListedOffer["signedTerms"]; minerSignature?:string}): ListedOffer[] => {
           try {
             const raw = row.offer!, signed = row.minerSignature!;
@@ -200,10 +223,11 @@ export function createOfficialMarketSource(): MarketSource {
           const challenge = randomBytes(32);
           const proof = await admission.fetchSessionInfoProof(endpoint,challenge,minerFetch,2) as {model_identity?:Record<string,unknown>};
           const w = proof.model_identity;
-          if (!w || w.model_hash !== model || w.measured_root !== rootHash ||
-              typeof w.decode_policy_hash !== "string" || !hash.test(w.decode_policy_hash) ||
-              !allowed.has(w.decode_policy_hash) || w.precision !== o.precision) return null;
-          const measuredRoot = bytes(rootHash), decodePolicyHash = bytes(w.decode_policy_hash);
+          const decodePolicy=normalizeMinerEvidenceHash(w?.decode_policy_hash);
+          if (!w || normalizeMinerEvidenceHash(w.model_hash) !== model ||
+              normalizeMinerEvidenceHash(w.measured_root) !== rootHash ||
+              !decodePolicy || !allowed.has(decodePolicy) || w.precision !== o.precision) return null;
+          const measuredRoot = bytes(rootHash), decodePolicyHash = bytes(decodePolicy);
           const identity = admission.modelIdentityHash({requestedSlug:w.requested_slug,registryModel:w.registry_model,
             registryVersion:w.registry_version,backendModelName:w.backend_model_name,
             modelHash:o.modelHash,measuredRoot,decodePolicyHash,precision:o.precision});

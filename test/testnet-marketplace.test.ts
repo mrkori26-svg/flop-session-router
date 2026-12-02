@@ -3,6 +3,7 @@ import test from "node:test";
 import {encodeAddress} from "@polkadot/util-crypto";
 import { createMarketplace, feePreview, parseContestParticipants, type MarketSource } from "../src/testnet-marketplace.js";
 import { createMarketplaceServer } from "../src/marketplace-server.js";
+import {normalizeMinerEvidenceHash,offerDirectoryQueries} from "../src/marketplace-testnet-source.js";
 
 const modelHash = "0x" + "a".repeat(64);
 const hash = "0x" + "b".repeat(64);
@@ -18,6 +19,27 @@ const source: MarketSource = {
     observedHash: snapshot.hash,
   })),
 };
+
+test("quote discovery scopes directory reads to configured miners without changing public listing", async () => {
+  assert.deepEqual(offerDirectoryQueries(modelHash,100,["miner-A","miner-B"]).map(u=>u.searchParams.get("miner")),
+    ["miner-A","miner-B"]);
+  assert.equal(offerDirectoryQueries(modelHash,100)[0]?.searchParams.has("miner"),false);
+  const purposes: string[] = [];
+  const market=createMarketplace({...source,list:async (query,purpose)=>{
+    purposes.push(purpose);
+    return source.list(query,purpose);
+  }});
+  await market.list(query);
+  await market.quote(query);
+  assert.deepEqual(purposes,["listing","quotation"]);
+});
+
+test("miner proof normalizes bare SDK hashes and refuses malformed evidence", () => {
+  assert.equal(normalizeMinerEvidenceHash(modelHash.slice(2).toUpperCase()),modelHash);
+  assert.equal(normalizeMinerEvidenceHash(modelHash),modelHash);
+  assert.equal(normalizeMinerEvidenceHash(modelHash.slice(2,-1)),undefined);
+  assert.equal(normalizeMinerEvidenceHash("0x"+"zz".repeat(32)),undefined);
+});
 
 test("fees are transparent, floor-rounded, symmetric and never collected in preview", () => {
   assert.deepEqual(feePreview(10000n), {

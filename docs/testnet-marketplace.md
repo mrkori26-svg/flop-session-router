@@ -31,7 +31,7 @@ curl -sS http://127.0.0.1:8789/v1/quote \
   -d '{"modelHash":"0x2dc476dabd39fb86d216e04f3c50313a22fa9e5bfa65f8e236557c30ddfaba55","precision":2,"maxTotalRaw":"2000000000000000000"}'
 ```
 
-The first page contains up to 100 rows from the official Testnet mailbox. `POST /v1/offers` returns the exact signed terms and the reference block. `POST /v1/quote` returns the lowest eligible buyer total among checked offers, or a reason that no offer qualified. An HTTP 503 indicates an unavailable source. The estimated opening fee uses a synthetic transaction and can change with the payer nonce and chain conditions. Settlement mode, actual token usage and the fee at authorization must be verified before sending funds.
+The public listing checks up to 100 rows from the official Testnet mailbox. `POST /v1/offers` returns the exact signed terms and the reference block. `POST /v1/quote` checks the mailbox for each configured miner directly and returns the lowest eligible buyer total among checked offers, or a reason that no offer qualified. An HTTP 503 indicates an unavailable source. The estimated opening fee uses a synthetic transaction and can change with the payer nonce and chain conditions. Settlement mode, actual token usage and the fee at authorization must be verified before sending funds.
 
 ## Connect an agent
 

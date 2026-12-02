@@ -15,7 +15,7 @@ export interface MarketPrice {
   offer: MarketOffer; endpoint: string; escrowRaw: string; networkFeeRaw: string; observedHash: string;
 }
 export interface MarketSource {
-  list(query: MarketQuery): Promise<MarketSnapshot>;
+  list(query: MarketQuery, purpose: "listing" | "quotation"): Promise<MarketSnapshot>;
   price(query: MarketQuery, snapshot: MarketSnapshot): Promise<MarketPrice[]>;
 }
 
@@ -74,8 +74,8 @@ function parseQuery(value: unknown, needsBudget: boolean): MarketQuery {
 }
 
 export function createMarketplace(source: MarketSource, contestParticipants: ReadonlySet<string> = new Set()) {
-  async function list(query: MarketQuery) {
-    const snapshot = await source.list(query);
+  async function list(query: MarketQuery, purpose: "listing" | "quotation") {
+    const snapshot = await source.list(query,purpose);
     if (!Number.isSafeInteger(snapshot.height) || snapshot.height < 1 || !hashPattern.test(snapshot.hash)) {
       throw Error("FINALIZED_SNAPSHOT_UNAVAILABLE");
     }
@@ -88,11 +88,11 @@ export function createMarketplace(source: MarketSource, contestParticipants: Rea
   const genesis = TESTNET_MARKET_GENESIS;
   return {
     async list(input: unknown) {
-      const snapshot = await list(parseQuery(input, false));
+      const snapshot = await list(parseQuery(input, false),"listing");
       return {network, genesis, status:snapshot.offers.length ? "SIGNED_OFFERS" : "NO_SIGNED_OFFERS", ...snapshot};
     },
     async quote(input: unknown) {
-      const query = parseQuery(input, true), snapshot = await list(query);
+      const query = parseQuery(input, true), snapshot = await list(query,"quotation");
       const buyerAccount = canonicalAccount(query.buyerAccount);
       const buyerWaived = buyerAccount !== undefined && contestParticipants.has(buyerAccount);
       const budget = BigInt(query.maxTotalRaw!);
