@@ -24,6 +24,10 @@ This is an independent community tool. It is **not** the official FLOP router, a
 
 FLOP compute-channel mechanics are reported as live internally, but no authoritative public FLOP runtime/API/SDK integration is available and configured for this Router. The adapter therefore fails closed with `PUBLIC_RUNTIME_UNAVAILABLE`. The Yellow Paper remains a target specification for this public adapter boundary.
 
+## FLOP Testnet inference marketplace
+
+Discover signed offers and compare estimated one-turn costs by model, price and finalized block. The [read-only preview](docs/testnet-marketplace.md) exposes the same operations over HTTP and MCP.
+
 ## Experimental local inference gateway
 
 The repository also includes an **experimental, single-machine inference-serving boundary** for real local LLM requests. It is independent of FLOP settlement and does not imply a live FLOP compute runtime.

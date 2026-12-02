@@ -5,6 +5,8 @@ Purpose: deterministic off-chain FLOP-oriented routing, eligibility, bounded pre
 Agent entrypoint: AGENTS.md
 Safety and limitations: README.md and SECURITY.md
 API contract: openapi.json
+Testnet inference marketplace: docs/testnet-marketplace.md
+Marketplace MCP tools: list_miner_offers and quote_inference. Discovery and quotes use no custody or transfers.
 Protocol compatibility pins: protocol-compat.json
 
 Adjacent evidence verifier: https://github.com/retardio73-boop/flop-conformance-lab
