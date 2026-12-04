@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {pathToFileURL} from "node:url";
 import {createMarketplace, type Marketplace, marketQuerySchema, parseContestParticipants} from "./testnet-marketplace.js";
+import {commercialCatalog} from "./commercial.js";
 import {createOfficialMarketSource} from "./marketplace-testnet-source.js";
 import {openContestAccountIndex} from "./marketplace-contest-index.js";
 
@@ -25,7 +26,7 @@ const operation = (tool: typeof tools[number]) => ({
       "429":{description:"Marketplace busy"},"503":{description:"Market source unavailable"}}},
 });
 const openApi = {openapi:"3.1.0",info:{title:"FLOP Session Router Marketplace",version:"0.1.0-preview"},
-  paths:{"/v1/offers":operation(tools[0]!),"/v1/quote":operation(tools[1]!)}};
+  paths:{"/v1/catalog":{get:{operationId:"list_commercial_catalog",responses:{"200":{description:"Versioned commercial fee schedule, simulation only"}}}},"/v1/offers":operation(tools[0]!),"/v1/quote":operation(tools[1]!)}};
 
 function send(res: ServerResponse, status: number, data?: unknown) {
   res.setHeader("cache-control","no-store");
@@ -60,6 +61,7 @@ export function createMarketplaceServer(market: Marketplace, options: Options) {
       return send(res,403,{error:"ORIGIN_OR_HOST_NOT_ALLOWED"});
     }
     if (req.method === "GET" && path === "/healthz") return send(res,200,{status:"ok", mode:"testnet-preview"});
+    if (req.method === "GET" && path === "/v1/catalog") return send(res,200,commercialCatalog());
     if (req.method === "GET" && path === "/openapi.json") return send(res,200,openApi);
     if (path === "/mcp" && req.method !== "POST") {
       res.setHeader("allow","POST");
