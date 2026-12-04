@@ -56,3 +56,10 @@ const result = await client.chat.completions.create({
 }, { headers: { "Idempotency-Key": "node-sample-0001" } });
 console.log(result.choices[0].message.content);
 ~~~
+
+
+## Run the finalized Testnet header index
+
+Run node dist/src/finalized-index-cli.js ABSOLUTE_DATABASE START_HEIGHT LIMIT with the read-only public Testnet RPC. Start and limit must be explicit in scheduled use. The SQLite checkpoint rejects another genesis, finality regression, an incompatible stored checkpoint, or a discontinuous parent hash. Run serially and retain the same START_HEIGHT after each restart.
+
+The output records the observed finalized head and the bounded indexed interval. Header coverage establishes chain continuity at the pinned RPC. Decode and independently verify exchange, settlement and voucher events before using the index for economic metrics. The command performs no transaction or inference.

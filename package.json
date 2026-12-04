@@ -7,7 +7,8 @@
     "flop-router": "dist/src/cli.js"
   },
   "exports": {
-    ".": "./dist/src/index.js"
+    ".": "./dist/src/index.js",
+    "./marketplace": "./dist/src/marketplace-public.js"
   },
   "files": [
     "dist/src",
