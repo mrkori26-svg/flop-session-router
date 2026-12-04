@@ -9,6 +9,7 @@ Build with npm ci and npm run build. Run node dist/src/commercial-serve.js on a 
 - COMMERCIAL_GATEWAY_DB is an absolute path to a dedicated SQLite file. Back up with SQLite's online backup utility or stop the gateway first. Include the WAL in any filesystem snapshot.
 - COMMERCIAL_GATEWAY_CLIENT_REGISTRY is an absolute path to a private JSON array of records with tenant, keyDigest, and dailyRequests. Use independent random bearer tokens of at least 256 bits and store only their SHA-256 digests. Daily admission windows start at 00:00 UTC and include failed or ambiguous upstream calls.
 - COMMERCIAL_GATEWAY_SPONSORED_UPSTREAM is the HTTPS base URL supplied by the approved sponsored operator. Verify that admission fits that operator's authorized quota. COMMERCIAL_GATEWAY_UPSTREAM_TOKEN, if needed, is a separately provisioned secret. No upstream redirects are followed.
+- COMMERCIAL_GATEWAY_CATALOG_FILE optionally points to an absolute JSON file with a new Testnet version, quoteTtlMs and partial tariffs. Each override gives either bps or raw and unit plus enabled. Gateway and Router share the same override. Setting enabled to false on a simulated tariff preserves free access. This file does not enable real payments or Mainnet.
 - COMMERCIAL_GATEWAY_PORT overrides the loopback port. Run one process per SQLite volume. Configure an edge request and connection limit and private log retention. No prompt, response, bearer token or provider error body is persisted by the gateway.
 
 ## API

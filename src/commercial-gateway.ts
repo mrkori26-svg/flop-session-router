@@ -121,7 +121,7 @@ export function createCommercialGateway(options: Options) {
       return send(res, 200, { status: "ok", interface: "commercial-gateway-v1", modelsConfigured: options.models.length });
     }
     if (req.method === "GET" && path === "/v1/catalog") {
-      return send(res, 200, commercialCatalog());
+      return send(res, 200, commercialCatalog(options.ledger.catalog));
     }
     const token = /^Bearer ([a-zA-Z0-9_.~-]{32,200})$/.exec(req.headers.authorization ?? "")?.[1];
     const client = token && clients.get(createHash("sha256").update(token).digest("hex"));

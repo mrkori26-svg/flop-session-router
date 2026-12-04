@@ -39,8 +39,54 @@ export const initialCatalog: Readonly<Record<Network, CommercialCatalog>> = {
   }
 };
 
-export function commercialCatalog() {
-  return { schema: "flop.commercial.catalog.v1", networks: initialCatalog, commercialMode: "simulation", realPaymentsEnabled: false };
+function record(value: unknown): Record<string, unknown> {
+  if (!value || Array.isArray(value) || typeof value !== "object") throw Error("INVALID_CATALOG");
+  return value as Record<string, unknown>;
+}
+
+function integer(value: unknown, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) {
+    throw Error("INVALID_CATALOG");
+  }
+  return value;
+}
+
+export function configureTestnetCatalog(input: unknown): CommercialCatalog {
+  const config = record(input);
+  if (Object.keys(config).some((key) => !["version", "quoteTtlMs", "tariffs"].includes(key)) ||
+      typeof config.version !== "string" || !/^testnet-[a-zA-Z0-9._-]{1,40}$/.test(config.version) ||
+      config.version === initialCatalog.testnet.version) throw Error("INVALID_CATALOG");
+  const overrides = config.tariffs === undefined ? {} : record(config.tariffs);
+  const next = { ...initialCatalog.testnet.tariffs };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!Object.hasOwn(next, key)) throw Error("INVALID_CATALOG");
+    const service = key as Service;
+    const categorical = "bps" in next[service];
+    const rule = record(value);
+    if (typeof rule.enabled !== "boolean") throw Error("INVALID_CATALOG");
+    if (categorical) {
+      if (Object.keys(rule).length !== 2) throw Error("INVALID_CATALOG");
+      next[service] = { enabled: rule.enabled, bps: integer(rule.bps, 0, 10_000) };
+    } else {
+      if (Object.keys(rule).length !== 3) throw Error("INVALID_CATALOG");
+      next[service] = {
+        enabled: rule.enabled, raw: String(requireRaw(rule.raw, "INVALID_CATALOG")),
+        unit: integer(rule.unit, 1, 1_000_000)
+      };
+    }
+  }
+  if (Object.hasOwn(overrides, "gateway") && Object.hasOwn(overrides, "router") &&
+      JSON.stringify(next.gateway) !== JSON.stringify(next.router)) throw Error("COMBINED_RATE_MISMATCH");
+  if (Object.hasOwn(overrides, "gateway")) next.router = next.gateway;
+  if (Object.hasOwn(overrides, "router")) next.gateway = next.router;
+  return {
+    ...initialCatalog.testnet, version: config.version, tariffs: next,
+    quoteTtlMs: config.quoteTtlMs === undefined ? quoteTtlMs : integer(config.quoteTtlMs, 1, 86_400_000)
+  };
+}
+
+export function commercialCatalog(testnet = initialCatalog.testnet) {
+  return { schema: "flop.commercial.catalog.v1", networks: { ...initialCatalog, testnet }, commercialMode: "simulation", realPaymentsEnabled: false };
 }
 
 interface PriceRequest {
@@ -131,7 +177,7 @@ function readQuote(row: QuoteRow) {
 export class CommercialLedger {
   private readonly db: DatabaseSync;
 
-  constructor(path: string, private readonly catalog: CommercialCatalog, private readonly now: () => number = Date.now) {
+  constructor(path: string, readonly catalog: CommercialCatalog, private readonly now: () => number = Date.now) {
     if (!Number.isSafeInteger(catalog.quoteTtlMs) || catalog.quoteTtlMs <= 0) throw Error("INVALID_CATALOG");
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON");

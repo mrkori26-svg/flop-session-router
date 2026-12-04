@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CommercialLedger, initialCatalog, priceOperation } from "../src/commercial.js";
+import { CommercialLedger, configureTestnetCatalog, initialCatalog, priceOperation } from "../src/commercial.js";
 
 test("prices the gateway and router once with exact raw-unit math", () => {
   const baseRaw = "900719925474099312345";
@@ -74,4 +74,18 @@ test("quotes, consent, tenant boundaries and simulation transitions survive reop
     ledger.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("operators can change or suspend simulated rates without enabling economic rails", () => {
+  const catalog = configureTestnetCatalog({
+    version: "testnet-20261204.2", quoteTtlMs: 9000,
+    tariffs: { gateway: { bps: 75, enabled: true }, receipt: { raw: "100", unit: 1, enabled: false } }
+  });
+  equal(catalog.quoteTtlMs, 9000);
+  equal(priceOperation(catalog, { services: ["gateway", "router"], plan: "commercial", baseRaw: "10000" }).feeRaw, "75");
+  equal(priceOperation(catalog, { services: ["receipt"], plan: "commercial" }).mode, "free");
+  equal(priceOperation(catalog, { services: ["gateway"], plan: "free", baseRaw: "10000" }).feeRaw, "0");
+  throws(() => configureTestnetCatalog({ version: "testnet-2", enabled: false }), /INVALID_CATALOG/);
+  throws(() => configureTestnetCatalog({ version: "testnet-2", tariffs: { gateway: { bps: 0.5, enabled: true } } }), /INVALID_CATALOG/);
+  throws(() => configureTestnetCatalog({ version: "testnet-2", tariffs: { gateway: { bps: 50, enabled: true }, router: { bps: 5, enabled: true } } }), /COMBINED_RATE_MISMATCH/);
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { CommercialLedger, initialCatalog } from "./commercial.js";
+import { CommercialLedger, configureTestnetCatalog, initialCatalog } from "./commercial.js";
 import { createCommercialGateway } from "./commercial-gateway.js";
 import { InferenceGateway, OpenAICompatibleWorker } from "./inference-gateway.js";
 
@@ -32,7 +32,10 @@ if (upstreamOrigin || models.length || process.env.COMMERCIAL_GATEWAY_UPSTREAM_T
 const port = Number(process.env.COMMERCIAL_GATEWAY_PORT ?? "8791");
 if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) throw Error("INVALID_COMMERCIAL_GATEWAY_PORT");
 
-const ledger = new CommercialLedger(paths.db, initialCatalog.testnet);
+const catalogPath = process.env.COMMERCIAL_GATEWAY_CATALOG_FILE;
+if (catalogPath && !isAbsolute(catalogPath)) throw Error("INVALID_COMMERCIAL_GATEWAY_CATALOG_PATH");
+const catalog = catalogPath ? configureTestnetCatalog(JSON.parse(readFileSync(catalogPath, "utf8"))) : initialCatalog.testnet;
+const ledger = new CommercialLedger(paths.db, catalog);
 const server = createCommercialGateway({ ledger, gateway: new InferenceGateway(workers), models, clients, maxOutputTokens: 2048 });
 server.listen(port, "127.0.0.1", () => console.error("Commercial gateway listening on loopback"));
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
