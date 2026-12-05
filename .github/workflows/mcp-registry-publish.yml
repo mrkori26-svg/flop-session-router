@@ -1,0 +1,40 @@
+name: Publish Session Router MCP 0.1.0-preview
+
+on:
+  push:
+    branches: [publish/mcp-registry-0.1.0-preview]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event.created && github.repository == 'mrkori26-svg/flop-session-router'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      REGISTRY: https://registry.modelcontextprotocol.io
+      MCP_URL: https://flop-session-router-mcp.vercel.app/mcp
+      VERSION_URL: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.mrkori26-svg%2Fflop-session-router/versions/0.1.0-preview
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify endpoint and publish one version
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tools/mcp-registry.mjs smoke "$MCP_URL" 0x4f8fcb1427199f8eaeaab751b6df123366a5792d021a695223c2c78e9e2634ce 2 15000000000000000000
+          node tools/mcp-registry.mjs manifest "$MCP_URL" > "$RUNNER_TEMP/server.json"
+          curl -fsS -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/server.json" "$REGISTRY/v0.1/validate" | jq -e '.valid'
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "$VERSION_URL")
+          test "$code" = 404
+          oidc=$(curl -fsS -G --data-urlencode "audience=$REGISTRY" -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value)
+          echo "::add-mask::$oidc"
+          token=$(printf '%s' "$oidc" | jq -Rs '{oidc_token:.}' | curl -fsS -H 'Content-Type: application/json' --data-binary @- "$REGISTRY/v0.1/auth/github-oidc" | jq -er .registry_token)
+          echo "::add-mask::$token"
+          curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @"$RUNNER_TEMP/server.json" "$REGISTRY/v0.1/publish" >/dev/null
+          curl -fsS "$VERSION_URL" | jq -e --arg url "$MCP_URL" '.server.remotes[0].url == $url and ._meta["io.modelcontextprotocol.registry/official"].status == "active"'
