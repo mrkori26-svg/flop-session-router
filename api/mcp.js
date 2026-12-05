@@ -1,4 +1,4 @@
-import {createMarketplaceHandler} from "../dist/src/marketplace-server.js";
+import {createMarketplaceHandler} from "../dist/src/marketplace-handler.js";
 import {createOfficialMarketSource} from "../dist/src/marketplace-testnet-source.js";
 import {createMarketplace} from "../dist/src/testnet-marketplace.js";
 
