@@ -21,7 +21,10 @@
     "protocol-compat.json",
     "openapi.json",
     "docs/FLOP_TESTNET_BUYER.md",
-    "docs/flop-inference-buyer.md"
+    "docs/flop-inference-buyer.md",
+    "docs/testnet-marketplace.md",
+    "docs/mcp-registry.md",
+    "llms.txt"
   ],
   "engines": {
     "node": ">=22.13"
@@ -54,5 +57,9 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "@flop-labs/client": "0.2.3",
+    "@flop-labs/sdk": "0.14.0"
   }
 }

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mrkori26-svg/flop-session-router",
+  "title": "FLOP Session Router",
+  "description": "List signed FLOP Testnet miner offers and preview inference costs. Read-only, no charges.",
+  "repository": {
+    "url": "https://github.com/mrkori26-svg/flop-session-router",
+    "source": "github"
+  },
+  "version": "0.1.0-preview",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://YOUR_PUBLIC_HOST/mcp"
+    }
+  ]
+}

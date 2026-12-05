@@ -29,7 +29,7 @@ jobs:
       - name: Checkout pinned Conformance Lab
         uses: actions/checkout@v4
         with:
-          repository: retardio73-boop/flop-conformance-lab
+          repository: mrkori26-svg/flop-conformance-lab
           ref: 77544aaeeffc2371e0cff83580a69fa2d5971521
           path: conformance-lab
 

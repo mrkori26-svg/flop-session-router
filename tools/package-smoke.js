@@ -11,7 +11,7 @@ try{
  const packed=JSON.parse(run("npm",["pack",root,"--json","--pack-destination",temp],root));
  const tgz=join(temp,packed[0].filename);
  writeFileSync(join(temp,"package.json"),'{"private":true,"type":"module"}\n');
- run("npm",["install",tgz,"--ignore-scripts","--no-audit","--no-fund","--offline"]);
+ run("npm",["install",tgz,"--ignore-scripts","--no-audit","--no-fund","--prefer-offline"]);
  const cli=join(temp,"node_modules","@flop-tools","session-router","dist","src","cli.js");
  JSON.parse(run(process.execPath,[cli,"--help"]));
  JSON.parse(run(process.execPath,[cli,"doctor","--db",join(temp,"doctor.db")]));
