@@ -7,8 +7,8 @@ export interface WorkerMetrics { requests: number; failures: number; active: num
 export interface InferenceWorker {
   id: string;
   models: string[];
-  health(): Promise<WorkerHealth>;
-  stream(request: InferenceRequest): AsyncIterable<InferenceChunk>;
+  health(signal?: AbortSignal): Promise<WorkerHealth>;
+  stream(request: InferenceRequest, signal?: AbortSignal): AsyncIterable<InferenceChunk>;
 }
 
 export interface GatewayResult {
@@ -42,13 +42,15 @@ export class InferenceGateway {
     });
   }
 
-  async generate(request: InferenceRequest): Promise<GatewayResult> {
+  async generate(request: InferenceRequest, options: { signal?: AbortSignal; maxOutputBytes?: number; onText?: (chunk: string) => Promise<void> } = {}): Promise<GatewayResult> {
     const ranked = this.rank(request.model);
     if (ranked.length === 0) throw new Error(`NO_INFERENCE_WORKER_FOR_MODEL:${request.model}`);
     let lastError: unknown;
     for (const worker of ranked) {
       const metrics = this.metricsByWorker.get(worker.id)!;
-      const health = await worker.health().catch((error: unknown) => ({ ok: false, latencyMs: 0, checkedAt: new Date().toISOString(), reason: String(error) }));
+      options.signal?.throwIfAborted();
+      const health = await worker.health(options.signal).catch((error: unknown) => ({ ok: false, latencyMs: 0, checkedAt: new Date().toISOString(), reason: String(error) }));
+      options.signal?.throwIfAborted();
       if (!health.ok) { metrics.failures += 1; lastError = new Error(health.reason ?? "WORKER_UNHEALTHY"); continue; }
       metrics.requests += 1; metrics.active += 1;
       const started = performance.now();
@@ -56,11 +58,14 @@ export class InferenceGateway {
       let text = "";
       let completed = false;
       try {
-        for await (const chunk of worker.stream(request)) {
+        for await (const chunk of worker.stream(request, options.signal)) {
           if (typeof chunk.text !== "string" || typeof chunk.done !== "boolean" || completed) throw new Error("INVALID_INFERENCE_CHUNK");
           completed = chunk.done;
           if (chunk.text && firstAt === undefined) firstAt = performance.now();
+          options.signal?.throwIfAborted();
           text += chunk.text;
+          if (options.maxOutputBytes && Buffer.byteLength(text) > options.maxOutputBytes) throw Error("INFERENCE_OUTPUT_LIMIT");
+          if (options.onText && chunk.text) await options.onText(chunk.text);
         }
         if (!completed) throw new Error("INFERENCE_STREAM_INCOMPLETE");
         const ended = performance.now();
@@ -108,21 +113,21 @@ export class OpenAICompatibleWorker implements InferenceWorker {
   private headers(): Record<string, string> {
     return { "content-type": "application/json", ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}) };
   }
-  async health(): Promise<WorkerHealth> {
+  async health(signal?: AbortSignal): Promise<WorkerHealth> {
     const started = performance.now();
     try {
       const suffix = this.baseUrl.endsWith("/v1") || this.baseUrl.endsWith("/openai") ? "" : "/v1";
-      const response = await fetch(`${this.baseUrl}${suffix}/models`, { headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs) });
+      const response = await fetch(`${this.baseUrl}${suffix}/models`, { headers: this.headers(), redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(this.timeoutMs), ...(signal ? [signal] : [])]) });
       return { ok: response.ok, latencyMs: performance.now() - started, checkedAt: new Date().toISOString(), reason: response.ok ? undefined : `HTTP_${response.status}` };
     } catch (error) {
       return { ok: false, latencyMs: performance.now() - started, checkedAt: new Date().toISOString(), reason: String(error) };
     }
   }
 
-  async *stream(request: InferenceRequest): AsyncIterable<InferenceChunk> {
+  async *stream(request: InferenceRequest, signal?: AbortSignal): AsyncIterable<InferenceChunk> {
     const suffix = this.baseUrl.endsWith("/v1") || this.baseUrl.endsWith("/openai") ? "" : "/v1";
     const response = await fetch(`${this.baseUrl}${suffix}/chat/completions`, {
-      method: "POST", headers: this.headers(), signal: AbortSignal.timeout(this.timeoutMs),
+      method: "POST", headers: this.headers(), redirect: "error", signal: AbortSignal.any([AbortSignal.timeout(this.timeoutMs), ...(signal ? [signal] : [])]),
       body: JSON.stringify({ model: request.model, messages: request.messages, temperature: request.temperature, max_tokens: request.maxTokens, stream: true })
     });
     if (!response.ok || !response.body) throw new Error(`INFERENCE_HTTP_${response.status}`);

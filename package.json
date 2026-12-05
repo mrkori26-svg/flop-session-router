@@ -7,7 +7,8 @@
     "flop-router": "dist/src/cli.js"
   },
   "exports": {
-    ".": "./dist/src/index.js"
+    ".": "./dist/src/index.js",
+    "./marketplace": "./dist/src/marketplace-public.js"
   },
   "files": [
     "dist/src",
@@ -23,7 +24,9 @@
     "docs/FLOP_TESTNET_BUYER.md",
     "docs/flop-inference-buyer.md",
     "docs/testnet-marketplace.md",
-    "llms.txt"
+    "llms.txt",
+    "docs/commercial-gateway.md",
+    "openapi-commercial.json"
   ],
   "engines": {
     "node": ">=22.13"
@@ -39,7 +42,8 @@
     "inference:smoke": "npm run build && node tools/inference-smoke.js",
     "inference:serve": "npm run build && node tools/serve-inference.js",
     "inference:bench": "node tools/benchmark-inference.js",
-    "check": "npm run typecheck && npm test && npm run pack:check && npm run package:smoke"
+    "check": "npm run typecheck && npm test && npm run pack:check && npm run package:smoke",
+    "commercial:serve": "node dist/src/commercial-serve.js"
   },
   "keywords": [
     "flop",
