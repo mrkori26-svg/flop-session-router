@@ -145,9 +145,9 @@ async function chainRead(method: string, params: unknown[] = []) {
   return reply.result;
 }
 
-export function offerDirectoryQueries(modelHash: string,height: number,miners: readonly string[] = []) {
+export function offerDirectoryQueries(modelHash: string,height: number,miners: readonly string[] = [], origin?: string) {
   return (miners.length ? miners : [""]).map(miner=>{
-    const url=new URL(catalog);
+    const url=origin ? new URL("/api/session-offers",origin) : new URL(catalog);
     url.search=new URLSearchParams({model:modelHash,minExpiry:String(height+21),limit:String(maxRows),...(miner ? {miner} : {})}).toString();
     return url;
   });
@@ -161,8 +161,19 @@ async function directoryPage(url: URL): Promise<Record<string,unknown>[]> {
   return data;
 }
 
+export function indexedEndpointAd(payload: unknown, miner: string, endpoint: string): unknown {
+  const rows = (payload as {data?:unknown} | null)?.data;
+  if (!Array.isArray(rows)) return;
+  const matches = rows.filter(row => row?.miner === miner && row?.endpoint === endpoint);
+  if (matches.length === 1) return matches[0].ad;
+}
+
 export function createOfficialMarketSource(): MarketSource {
   const origins = loadOrigins();
+  const adIndex = process.env.MARKET_MINER_AD_INDEX;
+  if (adIndex && (new URL(adIndex).protocol !== "https:" || new URL(adIndex).origin !== adIndex)) {
+    throw Error("INVALID_MARKET_MINER_AD_INDEX");
+  }
   return {
     async list(query,purpose) {
         const [chain,head] = await Promise.all([chainRead("chain_getBlockHash",[0]),chainRead("chain_getFinalizedHead")]);
@@ -170,7 +181,8 @@ export function createOfficialMarketSource(): MarketSource {
         const header = await chainRead("chain_getHeader",[head]);
         if (typeof header?.number !== "string" || !/^0x[0-9a-f]{1,12}$/.test(header.number)) throw Error("INVALID_BLOCK_HEIGHT");
         const height = Number(BigInt(header.number));
-        const urls=offerDirectoryQueries(query.modelHash,height,purpose==="quotation" ? [...origins.keys()] : []);
+        const miners = purpose === "quotation" ? [...origins.keys()] : [];
+        const urls = offerDirectoryQueries(query.modelHash,height,miners,miners.length ? adIndex : undefined);
         const data: Record<string,unknown>[]=[];
         await computeChannel.ready();
         for(let offset=0;offset<urls.length;offset+=4){
@@ -215,9 +227,13 @@ export function createOfficialMarketSource(): MarketSource {
           const endpoint = origins.get(row.miner)!;
           const o = parseOffer(row.signedTerms);
           const account = decodeAddress(row.miner);
-          const adResponse = await minerFetch(endpoint + "/.well-known/flop-miner-endpoint.json");
+          const adUrl = adIndex ? new URL("/api/endpoint-ad",adIndex) :
+            new URL("/.well-known/flop-miner-endpoint.json",endpoint);
+          if (adIndex) adUrl.searchParams.set("miner",row.miner);
+          const adResponse = await minerFetch(adUrl);
           if (!adResponse.ok) return null;
-          const ad = admission.verifyMinerEndpointAd(await adResponse.json(),genesis);
+          const rawAd = await adResponse.json();
+          const ad = admission.verifyMinerEndpointAd(adIndex ? indexedEndpointAd(rawAd,row.miner,endpoint) : rawAd,genesis);
           if (!ad || ad.endpoint !== endpoint || !equals(ad.account,account) || !equals(ad.enclaveKey,o.enclaveKey) ||
               ad.issuedAtMs > Date.now()+5000 || Date.now()-ad.issuedAtMs > 86400000) return null;
           const challenge = randomBytes(32);

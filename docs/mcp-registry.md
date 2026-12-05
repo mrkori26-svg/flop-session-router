@@ -14,6 +14,7 @@ Set these variables in the service environment:
 | `MARKET_PUBLIC_HOST` | Public DNS hostname, without scheme or port |
 | `MARKET_PORT` | Optional loopback port, default `8789` |
 | `MARKET_MINER_ORIGINS` | Approved JSON map of public Testnet miner accounts to opted-in HTTPS origins |
+| `MARKET_MINER_AD_INDEX` | Optional public HTTPS operator index for `/api/session-offers` and `/api/endpoint-ad?miner=…` on the quote path. The offer, ad and fresh challenge still have to match. Public listings continue to use the official mailbox. |
 
 Run `node dist/src/marketplace-server.js`. For a verified positive quote, configure at least one miner with a current signed offer, admissible evidence and enough capacity for the test model. With an empty map the service can list signed offers, but the acceptance check for a real quote will fail.
 

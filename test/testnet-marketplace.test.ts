@@ -5,7 +5,7 @@ import { createMarketplace, feePreview, parseContestParticipants, type MarketSou
 import { createMarketplaceServer } from "../src/marketplace-server.js";
 import {DatabaseSync} from "node:sqlite";
 import {openContestAccountIndex} from "../src/marketplace-contest-index.js";
-import {normalizeMinerEvidenceHash,offerDirectoryQueries} from "../src/marketplace-testnet-source.js";
+import {indexedEndpointAd,normalizeMinerEvidenceHash,offerDirectoryQueries} from "../src/marketplace-testnet-source.js";
 
 const modelHash = "0x" + "a".repeat(64);
 const hash = "0x" + "b".repeat(64);
@@ -38,6 +38,10 @@ test("quote discovery scopes directory reads to configured miners without changi
   assert.deepEqual(offerDirectoryQueries(modelHash,100,["miner-A","miner-B"]).map(u=>u.searchParams.get("miner")),
     ["miner-A","miner-B"]);
   assert.equal(offerDirectoryQueries(modelHash,100)[0]?.searchParams.has("miner"),false);
+  const index = offerDirectoryQueries(modelHash,100,["miner-A"],"https://index.example")[0]!;
+  assert.equal(index.origin,"https://index.example");
+  assert.equal(index.pathname,"/api/session-offers");
+  assert.equal(index.searchParams.get("miner"),"miner-A");
   const purposes: string[] = [];
   const market=createMarketplace({...source,list:async (query,purpose)=>{
     purposes.push(purpose);
@@ -46,6 +50,15 @@ test("quote discovery scopes directory reads to configured miners without changi
   await market.list(query);
   await market.quote(query);
   assert.deepEqual(purposes,["listing","quotation"]);
+});
+
+test("operator ad index selects only one exact miner and endpoint pair", () => {
+  const endpoint = "https://miner.example", miner = "miner-1", ad = {signature:"fixture"};
+  const row = {miner, endpoint, ad};
+  assert.equal(indexedEndpointAd({data:[row]},miner,endpoint),ad);
+  assert.equal(indexedEndpointAd({data:[row]},miner,"https://other.example"),undefined);
+  assert.equal(indexedEndpointAd({data:[row,row]},miner,endpoint),undefined);
+  assert.equal(indexedEndpointAd({data:{}},miner,endpoint),undefined);
 });
 
 test("miner proof normalizes bare SDK hashes and refuses malformed evidence", () => {
