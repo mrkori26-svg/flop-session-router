@@ -1,0 +1,26 @@
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 8s
+			read_body 12s
+			idle 30s
+		}
+	}
+}
+
+{$MARKET_PUBLIC_HOST} {
+	@mcp path /mcp
+	handle @mcp {
+		request_body {
+			max_size 8192
+		}
+		reverse_proxy 127.0.0.1:{$MARKET_PORT:8789} {
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 55s
+			}
+		}
+	}
+	respond 404
+}

@@ -16,7 +16,7 @@ const tools = [
 type Rpc = {jsonrpc?: string; id?: string | number | null; method?: string; params?: {
   protocolVersion?:string; name?:string; arguments?:unknown;
 }};
-type Options = {publicHost: string; allowedOrigin?: string};
+type Options = {publicHost: string; allowedOrigin?: string; mcpOnly?: boolean};
 const bodyLimit = 8192;
 const operation = (tool: typeof tools[number]) => ({
   post:{operationId:tool.name,description:tool.description,
@@ -45,7 +45,10 @@ async function body(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-export function createMarketplaceServer(market: Marketplace, options: Options) {
+export function createMarketplaceHandler(market: Marketplace, options: Options) {
+  const advertisedTools = options.mcpOnly ? tools.map(tool => tool.name === "quote_inference" ? {
+    ...tool, description:"Preview the lowest verified cooperative cost within a FLOP Testnet budget. Fee collection is disabled.",
+  } : tool) : tools;
   let inFlight = 0;
   async function run(query: unknown, isQuote: boolean) {
     if (inFlight >= 4) throw Error("MARKET_BUSY");
@@ -53,19 +56,20 @@ export function createMarketplaceServer(market: Marketplace, options: Options) {
     try { return await (isQuote ? market.quote(query) : market.list(query)); }
     finally { inFlight--; }
   }
-  const server = createServer(async (req,res) => {
+  return async (req: IncomingMessage, res: ServerResponse) => {
     const path = req.url?.split("?",1)[0];
     const host = req.headers.host?.toLowerCase().replace(/:\d+$/, "");
     if (host !== options.publicHost || (req.headers.origin !== undefined && req.headers.origin !== options.allowedOrigin)) {
       return send(res,403,{error:"ORIGIN_OR_HOST_NOT_ALLOWED"});
     }
     if (req.method === "GET" && path === "/healthz") return send(res,200,{status:"ok", mode:"testnet-preview"});
-    if (req.method === "GET" && path === "/openapi.json") return send(res,200,openApi);
+    if (!options.mcpOnly && req.method === "GET" && path === "/openapi.json") return send(res,200,openApi);
     if (path === "/mcp" && req.method !== "POST") {
       res.setHeader("allow","POST");
       return send(res,405);
     }
-    if (req.method !== "POST" || !["/mcp","/v1/offers","/v1/quote"].includes(path ?? "")) return send(res,404,{error:"NOT_FOUND"});
+    const rest = !options.mcpOnly && (path === "/v1/offers" || path === "/v1/quote");
+    if (req.method !== "POST" || (path !== "/mcp" && !rest)) return send(res,404,{error:"NOT_FOUND"});
     let id: Rpc["id"];
     try {
       if (path === "/mcp") {
@@ -84,7 +88,7 @@ export function createMarketplaceServer(market: Marketplace, options: Options) {
         if (rpc.method === "initialize") return result({protocolVersion:protocol,capabilities:{tools:{}},
           serverInfo:{name:"flop-session-router-marketplace",version:"0.1.0-preview"}});
         if (rpc.method === "ping") return result({});
-        if (rpc.method === "tools/list") return result({tools});
+        if (rpc.method === "tools/list") return result({tools:advertisedTools});
         if (rpc.method === "tools/call" && tools.some(tool => tool.name === rpc.params?.name)) {
           const data = await run(rpc.params?.arguments,rpc.params?.name === "quote_inference");
           return result({content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data});
@@ -101,13 +105,20 @@ export function createMarketplaceServer(market: Marketplace, options: Options) {
         reason === "MARKET_BUSY" ? 429 : 503;
       if (status === 429 || status === 503) res.setHeader("retry-after","15");
       const message = status === 503 ? "MARKET_SOURCE_UNAVAILABLE" : status === 400 ? "INVALID_MARKET_QUERY" : reason;
+      if (path === "/mcp" && id !== undefined && reason === "INVALID_MARKET_QUERY") {
+        return send(res,200,{jsonrpc:"2.0",id,error:{code:-32602,message}});
+      }
       if (path === "/mcp" && id !== undefined && (status === 429 || status === 503)) {
         return send(res,200,{jsonrpc:"2.0",id,result:{isError:true,content:[{type:"text",text:message}]}});
       }
       return send(res,status,path === "/mcp" ?
         {jsonrpc:"2.0",id:id ?? null,error:{code:error instanceof SyntaxError ? -32700 : -32602,message}} : {error:message});
     }
-  });
+  };
+}
+
+export function createMarketplaceServer(market: Marketplace, options: Options) {
+  const server = createServer(createMarketplaceHandler(market,options));
   server.requestTimeout = 12000;
   server.headersTimeout = 8000;
   return server;
@@ -119,11 +130,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^[a-z0-9.-]+$/.test(publicHost)) {
     throw Error("INVALID_MARKET_LISTEN_CONFIGURATION");
   }
-  const roster = process.env.MARKET_CONTEST_PARTICIPANTS_FILE;
+  const mcpOnly = process.env.MARKET_MCP_ONLY === "1";
+  const roster = mcpOnly ? undefined : process.env.MARKET_CONTEST_PARTICIPANTS_FILE;
   const participants = roster ? parseContestParticipants(JSON.parse(readFileSync(roster,"utf8"))) : new Set<string>();
-  const index = process.env.MARKET_TRADING_CONTEST_INDEX;
+  const index = mcpOnly ? undefined : process.env.MARKET_TRADING_CONTEST_INDEX;
   const trading = index ? openContestAccountIndex(new DatabaseSync(index,{readOnly:true})) : undefined;
   const market = createMarketplace(createOfficialMarketSource(),{has:account=>participants.has(account) || trading?.has(account) === true});
-  createMarketplaceServer(market,{publicHost,allowedOrigin:process.env.MARKET_ALLOWED_ORIGIN})
+  createMarketplaceServer(market,{publicHost,mcpOnly,allowedOrigin:process.env.MARKET_ALLOWED_ORIGIN})
     .listen(port,"127.0.0.1",() => console.error("FLOP Testnet marketplace listening on loopback"));
 }

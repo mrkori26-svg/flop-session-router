@@ -138,3 +138,38 @@ test("REST and MCP share the same selection, and MCP rejects an untrusted Origin
   assert.deepEqual(result, await rest.json());
   assert.equal((await mcp({...rpc, method:"tools/list"}, "https://foreign.example")).status, 403);
 });
+
+test("public MCP mode serves only discovery and quotation with collection disabled", async t => {
+  const server = createMarketplaceServer(createMarketplace(source), {publicHost:"127.0.0.1", mcpOnly:true});
+  await new Promise<void>(resolve => server.listen(0,"127.0.0.1",resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  const base = "http://127.0.0.1:" + address.port;
+  const mcp = (message: object, extraHeaders: Record<string,string> = {}) => fetch(base + "/mcp", {
+    method:"POST", headers:{"content-type":"application/json", accept:"application/json, text/event-stream",
+      "mcp-protocol-version":"2025-11-25", ...extraHeaders}, body:JSON.stringify({jsonrpc:"2.0", ...message}),
+  });
+  assert.equal((await fetch(base + "/mcp")).status,405);
+  for (const path of ["/openapi.json","/v1/offers","/v1/quote","/purchase","/sign"]) {
+    assert.equal((await fetch(base + path,{method:path.endsWith(".json") ? "GET" : "POST"})).status,404);
+  }
+  const init = await mcp({method:"initialize",id:1,params:{protocolVersion:"2025-11-25",capabilities:{},
+    clientInfo:{name:"acceptance",version:"1"}}});
+  assert.equal((await init.json()).result.protocolVersion,"2025-11-25");
+  assert.equal((await mcp({method:"notifications/initialized"})).status,202);
+  assert.equal((await mcp({method:"tools/list",id:2},{origin:"https://untrusted.example"})).status,403);
+  assert.equal((await mcp({method:"tools/list",id:2},{"mcp-protocol-version":"1900-01-01"})).status,400);
+
+  const listed = await mcp({method:"tools/call",id:3,params:{name:"list_miner_offers",arguments:query}});
+  assert.equal((await listed.json()).result.structuredContent.status,"SIGNED_OFFERS");
+  const quoted = await mcp({method:"tools/call",id:4,params:{name:"quote_inference",arguments:query}});
+  const quote = (await quoted.json()).result.structuredContent;
+  assert.equal(quote.status,"QUOTE_PREVIEW");
+  assert.equal(quote.selected.routerFeePreview.collection,"disabled");
+  const invalid = await mcp({method:"tools/call",id:5,params:{name:"quote_inference",arguments:{...query,maxTotalRaw:"0"}}});
+  assert.equal(invalid.status,200);
+  assert.equal((await invalid.json()).error.code,-32602);
+  const purchase = await mcp({method:"tools/call",id:6,params:{name:"purchase_inference",arguments:query}});
+  assert.equal((await purchase.json()).error.code,-32602);
+});

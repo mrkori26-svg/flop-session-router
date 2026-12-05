@@ -23,6 +23,7 @@
     "docs/FLOP_TESTNET_BUYER.md",
     "docs/flop-inference-buyer.md",
     "docs/testnet-marketplace.md",
+    "docs/mcp-registry.md",
     "llms.txt"
   ],
   "engines": {

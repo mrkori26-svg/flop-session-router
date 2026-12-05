@@ -43,7 +43,7 @@ The public listing checks up to 100 rows from the official Testnet mailbox. `POS
 - `quote_inference` also requires `maxTotalRaw`.
 - `GET /openapi.json` exposes the same request schemas for HTTP clients.
 
-For public hosting, run behind an HTTPS reverse proxy with request limits. Set `MARKET_PUBLIC_HOST` to the public host and preserve that `Host` header upstream. `MARKET_ALLOWED_ORIGIN` optionally authorizes one exact browser origin. The API exposes only listing and quotation. Operate it independently from buyer and custody services. After a public client smoke test, publish the HTTPS `/mcp` endpoint through the official MCP Registry using its remote transport. Registry listing helps compatible clients discover the endpoint.
+For public hosting, run behind an HTTPS reverse proxy with request limits. Set `MARKET_PUBLIC_HOST` to the public host and preserve that `Host` header upstream. `MARKET_ALLOWED_ORIGIN` optionally authorizes one exact browser origin. The API exposes only listing and quotation. Operate it independently from buyer and custody services. After a public client smoke test, publish the HTTPS `/mcp` endpoint through the official MCP Registry using its remote transport. Registry listing helps compatible clients discover the endpoint. See the [MCP Registry publication guide](mcp-registry.md) for the isolated public configuration, manifest and acceptance check.
 
 ## Platform fee preview
 
