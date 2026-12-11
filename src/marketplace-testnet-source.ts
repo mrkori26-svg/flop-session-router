@@ -143,22 +143,28 @@ async function chainRead(method: string, params: unknown[] = []) {
 export function createOfficialMarketSource(): MarketSource {
   const origins = loadOrigins();
   return {
-    async list(query) {
-        const [chain,head] = await Promise.all([chainRead("chain_getBlockHash",[0]),chainRead("chain_getFinalizedHead")]);
-        if (chain !== TESTNET_MARKET_GENESIS || typeof head !== "string" || !hash.test(head)) throw Error("INVALID_TESTNET_HEAD");
-        const header = await chainRead("chain_getHeader",[head]);
-        if (typeof header?.number !== "string" || !/^0x[0-9a-f]{1,12}$/.test(header.number)) throw Error("INVALID_BLOCK_HEIGHT");
-        const height = Number(BigInt(header.number));
-        const url = catalog + "?" + new URLSearchParams({model:query.modelHash,minExpiry:String(height+21),limit:String(maxRows)});
-        const [res] = await Promise.all([boundedFetch(url),computeChannel.ready()]);
+    async list(query, scope) {
+      const [chain,head] = await Promise.all([chainRead("chain_getBlockHash",[0]),chainRead("chain_getFinalizedHead")]);
+      if (chain !== TESTNET_MARKET_GENESIS || typeof head !== "string" || !hash.test(head)) throw Error("INVALID_TESTNET_HEAD");
+      const header = await chainRead("chain_getHeader",[head]);
+      if (typeof header?.number !== "string" || !/^0x[0-9a-f]{1,12}$/.test(header.number)) throw Error("INVALID_BLOCK_HEIGHT");
+      const height = Number(BigInt(header.number));
+      const targets = scope === "quote" && origins.size ? [...origins.keys()] : [undefined];
+      const signal = AbortSignal.timeout(8000);
+      await computeChannel.ready();
+      async function readOffers(miner: string | undefined) {
+        const limit = miner ? 16 : maxRows;
+        const params = new URLSearchParams({model:query.modelHash,minExpiry:String(height+21),limit:String(limit)});
+        if (miner) params.set("miner", miner);
+        const res = await boundedFetch(`${catalog}?${params}`, {signal});
         if (!res.ok) throw Error("OFFER_DIRECTORY_UNAVAILABLE");
         const {data} = await res.json();
-        if (!Array.isArray(data) || data.length > maxRows) throw Error("INVALID_OFFER_DIRECTORY");
+        if (!Array.isArray(data) || data.length > limit) throw Error("INVALID_OFFER_DIRECTORY");
         const offers = data.flatMap((row: {offer?: ListedOffer["signedTerms"]; minerSignature?:string}): ListedOffer[] => {
           try {
             const raw = row.offer!, signed = row.minerSignature!;
             const o = parseOffer(raw);
-            if (!signature.test(signed) || raw.modelHash !== query.modelHash || o.precision !== query.precision ||
+            if ((miner && o.miner !== miner) || !signature.test(signed) || raw.modelHash !== query.modelHash || o.precision !== query.precision ||
                 o.minEscrow <= 0n || o.maxDuration <= 0n || o.expiry <= BigInt(height)+20n ||
                 !computeChannel.verify(decodeAddress(o.miner),computeChannel.sessionOfferMessage(genesis,o),bytes(signed))) return [];
             return [{miner:raw.miner as string,modelHash:query.modelHash,precision:query.precision,nonce:String(o.nonce),
@@ -166,7 +172,19 @@ export function createOfficialMarketSource(): MarketSource {
               maxDurationBlocks:String(o.maxDuration),minerSignature:signed,signedTerms:raw}];
           } catch { return []; }
         });
-        return {height,hash:head,offers,checked:data.length};
+        return {offers,checked:data.length};
+      }
+      const offers: ListedOffer[] = [];
+      let checked = 0;
+      for (let offset = 0; offset < targets.length; offset += 4) {
+        signal.throwIfAborted();
+        const batch = await Promise.all(targets.slice(offset, offset+4).map(readOffers));
+        for (const page of batch) {
+          offers.push(...page.offers);
+          checked += page.checked;
+        }
+      }
+      return {height,hash:head,offers,checked};
     },
     async price(query,snapshot) {
       const candidates = (snapshot.offers as ListedOffer[]).filter(o => origins.has(o.miner) &&
