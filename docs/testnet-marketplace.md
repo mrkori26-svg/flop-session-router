@@ -11,6 +11,8 @@ npm run marketplace:serve
 
 The service listens on `127.0.0.1:8789`. Set `MARKET_PORT` to use a different port. Set `MARKET_MINER_ORIGINS` to a JSON map from Testnet SS58 miner accounts to their opted-in HTTPS origins. The Router checks each configured miner's signed endpoint advertisement and challenge response before attempting to price its offer. Offers without a configured origin remain discoverable through the listing.
 
+Quotes fetch up to 16 current offers per configured miner directly from the official mailbox at the same finalized height. If the directory fails during that lookup, the request returns an upstream error. The public listing uses its own unfiltered page.
+
 All amounts use integer strings in 10^-18 FLOP. Use the Testnet model catalog to resolve `modelHash` and numeric `precision`. For example:
 
 ```sh
