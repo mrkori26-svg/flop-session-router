@@ -29,8 +29,8 @@ jobs:
       - name: Checkout pinned Conformance Lab
         uses: actions/checkout@v4
         with:
-          repository: retardio73-boop/flop-conformance-lab
-          ref: 77544aaeeffc2371e0cff83580a69fa2d5971521
+          repository: mrkori26-svg/flop-conformance-lab
+          ref: 58be572591a667d2cbea77105e345c0a662bb934
           path: conformance-lab
 
       - name: Build Conformance Lab
@@ -45,10 +45,19 @@ jobs:
             --router-module "$GITHUB_WORKSPACE/dist/src/index.js" \
             --out router-conformance-report.json
 
+      - name: Verify portable Testnet voucher arithmetic
+        run: |
+          node conformance-lab/dist/src/cli.js verify \
+            --profile testnet-voucher-arithmetic \
+            --input conformance-lab/examples/external-consumer/testnet-voucher-arithmetic.json \
+            --out testnet-voucher-conformance-report.json
+
       - name: Retain conformance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: router-conformance-report
-          path: router-conformance-report.json
+          path: |
+            router-conformance-report.json
+            testnet-voucher-conformance-report.json
           if-no-files-found: error
