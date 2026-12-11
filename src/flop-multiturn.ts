@@ -6,6 +6,45 @@ type Envelope = computeChannel.ChatTurnEnvelope;
 type SessionConfig = computeChannel.LongSessionConfig;
 type Task = { id: string; model: string; turns: readonly string[]; maxOutputTokens: number };
 type VerifiedTurn = { channelId: string; text: string; gn: bigint; replayed: boolean };
+type BudgetPricing = Omit<Parameters<typeof computeChannel.estimateSession>[0], "turns">;
+
+export interface MultiturnBudgetInput {
+  pricing: BudgetPricing;
+  /** New input and template overhead from the pinned tokenizer. Earlier replies are added here. */
+  steps: readonly {newInputTokens:number; outputCapTokens:number}[];
+  maxContextTokens: number;
+  openingFeeRaw: bigint;
+  budgetRaw: bigint;
+}
+
+/** Quote one channel and one channel per turn for the same full conversation. */
+export function estimateMultiturnBudget(input: MultiturnBudgetInput) {
+  const {pricing,steps,maxContextTokens,openingFeeRaw,budgetRaw} = input;
+  if (steps.length<2 || !Number.isSafeInteger(maxContextTokens) || maxContextTokens<1 || openingFeeRaw<0n || budgetRaw<=0n)
+    throw Error("INVALID_MULTITURN_BUDGET");
+  let context=0;
+  const turns = steps.map(({newInputTokens,outputCapTokens}) => {
+    if (!Number.isSafeInteger(newInputTokens) || newInputTokens<1 || !Number.isSafeInteger(outputCapTokens) || outputCapTokens<1)
+      throw Error("INVALID_MULTITURN_TOKENS");
+    const contextTokens=context+newInputTokens;
+    context=contextTokens+outputCapTokens;
+    if (!Number.isSafeInteger(context) || context>maxContextTokens) throw Error("MULTITURN_CONTEXT_LIMIT");
+    const prediction=computeChannel.predictResponseLength({promptTokens:contextTokens,maxTokens:outputCapTokens});
+    return {contextTokens,outputCapTokens,predictedOutputTokens:prediction.p90};
+  });
+  const work=turns.map(t=>({contextTokens:BigInt(t.contextTokens),generatedTokens:BigInt(t.outputCapTokens)}));
+  const session=computeChannel.estimateSession({...pricing,turns:work});
+  const separate=computeChannel.estimateSession({...pricing,turns:work,maxSettlementTurns:1});
+  const cost = (estimate:typeof session) => {
+    const fees=openingFeeRaw*BigInt(estimate.channels.length);
+    const total=estimate.escrowRaw+fees;
+    return {channels:estimate.channels.length,meteredComputeRaw:String(estimate.costRaw),
+      baseTariffRaw:String(pricing.basePerTurnRaw*BigInt(turns.length)),escrowRaw:String(estimate.escrowRaw),
+      networkFeesRaw:String(fees),maximumDebitRaw:String(total),minSettlementBlocks:String(estimate.minBlocks),fitsBudget:total<=budgetRaw};
+  };
+  return {state:"ESTIMATE_ONLY" as const, turns,worstCaseGnRaw:String(session.totalGn),
+    singleChannel:session.channels.length===1?cost(session):null,oneChannelPerTurn:cost(separate)};
+}
 
 export interface MultiturnPort {
   turn(envelope: Envelope, requestId: string): Promise<VerifiedTurn>;

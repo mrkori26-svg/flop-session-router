@@ -23,6 +23,8 @@ The first page contains up to 100 rows from the official Testnet mailbox. `POST 
 
 To compare one channel for several turns, add `"session":{"turns":3,"maxBlocks":1200,"worstCaseGnRaw":"3000"}` to the request. Compute the `worstCaseGnRaw` bound using the chosen model and the full body of every turn, including the conversation history. The quote includes the aggregate tariff and earliest estimated settlement block count allowed by the miner's rate. The signed offer governs the maximum turns and duration.
 
+Use `estimateMultiturnBudget` from the Router SDK to produce this work bound. Supply the pinned model architecture and tokenizer counts for the new input and framing in each step. Earlier answers enter later contexts at their output caps. The estimate compares one channel with a separate opening per turn for the same workload, reports the base tariff, escrow and fees separately, and rejects a transcript that would exceed the model window. Its response-length prediction is display-only.
+
 ## Connect an agent
 
 - Streamable HTTP MCP endpoint `/mcp` supports revision `2025-11-25`.
